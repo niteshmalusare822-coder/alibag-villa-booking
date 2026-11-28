@@ -388,12 +388,31 @@ def admin_logout():
 @admin_required
 def admin_dashboard():
     bookings = Booking.query.order_by(Booking.id.desc()).all()
+
     now = now_ist()
-    return render_template('admin/dashboard.html', bookings=bookings, villa=villa(), calendar=calendar(30),
-                           used_now=peak_used(now, now + timedelta(minutes=1)),
-                           total_revenue=sum(b.total_price for b in bookings if b.status == 'Confirmed'),
-                           pending=sum(1 for b in bookings if b.status == 'Pending' and not b.expired),
-                           total_bookings=len(bookings), hold=HOLD_HOURS)
+
+    monthly_data, month_title = monthly_calendar(
+        now.year, now.month
+    )
+
+    return render_template(
+        'admin/dashboard.html',
+        bookings=bookings,
+        villa=villa(),
+        calendar=monthly_data,
+        month_title=month_title,
+        used_now=peak_used(now, now + timedelta(minutes=1)),
+        total_revenue=sum(
+            b.total_price for b in bookings
+            if b.status == 'Confirmed'
+        ),
+        pending=sum(
+            1 for b in bookings
+            if b.status == 'Pending' and not b.expired
+        ),
+        total_bookings=len(bookings),
+        hold=HOLD_HOURS
+    )
 
 
 @app.route('/admin/booking/<int:bid>/status', methods=['POST'])
