@@ -4,6 +4,10 @@ import re
 import secrets
 import threading
 import time
+import logging
+import requests
+import cloudinary
+import cloudinary.uploader
 from datetime import date, datetime, timedelta, time as dtime
 from functools import wraps
 from urllib.parse import quote
@@ -19,6 +23,12 @@ app.config.from_object(Config)
 if not app.config["SECRET_KEY"]:
     raise RuntimeError("SECRET_KEY must be set when PRODUCTION=1")
 db = SQLAlchemy(app)
+app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024  # 8 MB per upload
+
+if app.config.get("CLOUDINARY_URL"):
+    cloudinary.config(cloudinary_url=app.config["CLOUDINARY_URL"], secure=True)
+
+logger = logging.getLogger(__name__)
 
 # ================= BUSINESS CONFIG =================
 ROOM_CAPACITY = 8        # 1 room = max 8 persons
@@ -138,6 +148,15 @@ class Booking(db.Model):
         return f"{s:%d %b %H:%M} → {e:%d %b %Y %H:%M}"
 
 
+class GalleryImage(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    image_url = db.Column(db.String(1000), nullable=False)
+    public_id = db.Column(db.String(255), nullable=False, unique=True)
+    caption = db.Column(db.String(120), default="")
+    category = db.Column(db.String(40), default="Villa")
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+
 # ================= SETUP / MIGRATION =================
 def migrate_and_seed():
     db.create_all()
@@ -218,48 +237,117 @@ def free_rooms(s, e, exclude_id=None):
     return max(active_rooms() - peak_used(s, e, exclude_id), 0)
 
 
+def calendar(days):
+    total, out, today = active_rooms(), [], now_ist().date()
+    for i in range(days):
+        d = today + timedelta(days=i)
+        s = datetime.combine(d, dtime.min)
+        free = free_rooms(s, s + timedelta(days=1))
+        out.append({"date": d.isoformat(), "label": d.strftime("%d %b"), "available": free,
+                    "status": "free" if free == total else ("tight" if free > 0 else "full")})
+    return out
+
+
 def monthly_calendar(year, month):
     total = active_rooms()
+    first_day = date(year, month, 1)
+    next_month = date(year + 1, 1, 1) if month == 12 else date(year, month + 1, 1)
+    today = now_ist().date()
     out = []
 
-    first_day = date(year, month, 1)
-
-    if month == 12:
-        next_month = date(year + 1, 1, 1)
-    else:
-        next_month = date(year, month + 1, 1)
-
-    days_in_month = (next_month - first_day).days
-    today = now_ist().date()
-
-    for day_num in range(1, days_in_month + 1):
-        d = date(year, month, day_num)
-
-        s = datetime.combine(d, dtime.min)
-        e = s + timedelta(days=1)
-
-        free = free_rooms(s, e)
-
+    for day_num in range(1, (next_month - first_day).days + 1):
+        day = date(year, month, day_num)
+        start = datetime.combine(day, dtime.min)
+        end = start + timedelta(days=1)
+        free = free_rooms(start, end)
         out.append({
-            "date": d.isoformat(),
-            "label": d.strftime("%d"),
-            "day": d.strftime("%a"),
+            "date": day.isoformat(),
+            "label": day.strftime("%d"),
+            "day": day.strftime("%a"),
             "available": free,
-            "status": (
-                "free" if free == total
-                else "tight" if free > 0
-                else "full"
-            ),
-            "past": d < today
+            "status": "free" if free == total else ("tight" if free > 0 else "full"),
+            "past": day < today,
         })
 
-    return out, first_day.strftime("%B %Y")
+    return out, first_day.strftime("%B %Y"), first_day.weekday()
+
 
 def parse_date(s):
     try:
         return date.fromisoformat(s)
     except (ValueError, TypeError):
         return None
+
+
+def send_booking_whatsapp_notification(booking):
+    """Send an approved WhatsApp template to configured villa admins.
+    Uses Meta Cloud API. Notification failure must not undo a saved booking.
+    """
+    token = app.config.get("WHATSAPP_ACCESS_TOKEN", "")
+    phone_number_id = app.config.get("WHATSAPP_PHONE_NUMBER_ID", "")
+    template_name = app.config.get("WHATSAPP_TEMPLATE_NAME", "")
+    language = app.config.get("WHATSAPP_TEMPLATE_LANGUAGE", "en")
+    recipients = app.config.get("WHATSAPP_ADMIN_RECIPIENTS", [])
+
+    if not all([token, phone_number_id, template_name, recipients]):
+        logger.info("WhatsApp notification not configured; booking #%s saved without notification.", booking.id)
+        return False
+
+    package_name = booking.package.name if booking.package else "Villa booking"
+    values = [
+        str(booking.id),
+        booking.name or "-",
+        booking.phone or "-",
+        package_name,
+        booking.when,
+        str(booking.guests),
+        str(booking.rooms_needed or 1),
+        str(booking.total_price),
+    ]
+
+    url = f"https://graph.facebook.com/v21.0/{phone_number_id}/messages"
+    success = True
+    for recipient in recipients:
+        payload = {
+            "messaging_product": "whatsapp",
+            "to": recipient,
+            "type": "template",
+            "template": {
+                "name": template_name,
+                "language": {"code": language},
+                "components": [{
+                    "type": "body",
+                    "parameters": [{"type": "text", "text": value[:1000]} for value in values]
+                }]
+            }
+        }
+        try:
+            response = requests.post(
+                url,
+                headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+                json=payload,
+                timeout=12,
+            )
+            if not response.ok:
+                success = False
+                logger.error("WhatsApp API failed for booking #%s: HTTP %s", booking.id, response.status_code)
+        except requests.RequestException:
+            success = False
+            logger.exception("WhatsApp API request failed for booking #%s", booking.id)
+    return success
+
+
+def upload_image_to_cloudinary(file_storage):
+    if not app.config.get("CLOUDINARY_URL"):
+        raise RuntimeError("Cloudinary is not configured. Set CLOUDINARY_URL on Render.")
+    result = cloudinary.uploader.upload(
+        file_storage,
+        folder="spring-field-villa/gallery",
+        resource_type="image",
+        allowed_formats=["jpg", "jpeg", "png", "webp"],
+        transformation=[{"quality": "auto", "fetch_format": "auto"}],
+    )
+    return result
 
 
 # ================= PUBLIC ROUTES =================
@@ -315,6 +403,7 @@ def booking():
                     package_id=pkg.id, start_at=s, end_at=e, rooms_needed=need, token=secrets.token_urlsafe(9))
         db.session.add(b)
         db.session.commit()
+    send_booking_whatsapp_notification(b)
     return redirect(url_for('booking_done', token=b.token))
 
 
@@ -388,30 +477,20 @@ def admin_logout():
 @admin_required
 def admin_dashboard():
     bookings = Booking.query.order_by(Booking.id.desc()).all()
-
     now = now_ist()
-
-    monthly_data, month_title = monthly_calendar(
-        now.year, now.month
-    )
-
+    monthly_data, month_title, month_offset = monthly_calendar(now.year, now.month)
     return render_template(
         'admin/dashboard.html',
         bookings=bookings,
         villa=villa(),
         calendar=monthly_data,
         month_title=month_title,
+        month_offset=month_offset,
         used_now=peak_used(now, now + timedelta(minutes=1)),
-        total_revenue=sum(
-            b.total_price for b in bookings
-            if b.status == 'Confirmed'
-        ),
-        pending=sum(
-            1 for b in bookings
-            if b.status == 'Pending' and not b.expired
-        ),
+        total_revenue=sum(b.total_price for b in bookings if b.status == 'Confirmed'),
+        pending=sum(1 for b in bookings if b.status == 'Pending' and not b.expired),
         total_bookings=len(bookings),
-        hold=HOLD_HOURS
+        hold=HOLD_HOURS,
     )
 
 
@@ -490,6 +569,73 @@ def new_package():
         db.session.commit()
         flash(f"{vals['name']} added.")
     return redirect(url_for('admin_packages'))
+
+
+# ================= GALLERY =================
+ALLOWED_IMAGE_EXTENSIONS = {"jpg", "jpeg", "png", "webp"}
+
+
+@app.route("/gallery")
+def public_gallery():
+    images = GalleryImage.query.order_by(GalleryImage.created_at.desc()).all()
+    return render_template("gallery.html", images=images, villa=villa())
+
+
+@app.route("/admin/gallery", methods=["GET", "POST"])
+@admin_required
+def admin_gallery():
+    if request.method == "POST":
+        uploaded = request.files.get("image")
+        caption = request.form.get("caption", "").strip()[:120]
+        category = request.form.get("category", "Villa").strip()[:40] or "Villa"
+
+        if not uploaded or not uploaded.filename:
+            flash("Please select an image.")
+            return redirect(url_for("admin_gallery"))
+
+        ext = uploaded.filename.rsplit(".", 1)[-1].lower() if "." in uploaded.filename else ""
+        if ext not in ALLOWED_IMAGE_EXTENSIONS or uploaded.mimetype not in {
+            "image/jpeg", "image/png", "image/webp"
+        }:
+            flash("Only JPG, PNG and WEBP images are allowed.")
+            return redirect(url_for("admin_gallery"))
+
+        try:
+            result = upload_image_to_cloudinary(uploaded)
+            image = GalleryImage(
+                image_url=result["secure_url"],
+                public_id=result["public_id"],
+                caption=caption,
+                category=category,
+            )
+            db.session.add(image)
+            db.session.commit()
+            flash("Image uploaded successfully.")
+        except Exception:
+            db.session.rollback()
+            logger.exception("Gallery image upload failed")
+            flash("Image upload failed. Check Cloudinary configuration and try again.")
+        return redirect(url_for("admin_gallery"))
+
+    images = GalleryImage.query.order_by(GalleryImage.created_at.desc()).all()
+    return render_template("admin/gallery.html", images=images)
+
+
+@app.route("/admin/gallery/<int:image_id>/delete", methods=["POST"])
+@admin_required
+def delete_gallery_image(image_id):
+    image = GalleryImage.query.get_or_404(image_id)
+    try:
+        if app.config.get("CLOUDINARY_URL"):
+            cloudinary.uploader.destroy(image.public_id, resource_type="image")
+        db.session.delete(image)
+        db.session.commit()
+        flash("Image deleted.")
+    except Exception:
+        db.session.rollback()
+        logger.exception("Gallery image delete failed")
+        flash("Could not delete image. Please try again.")
+    return redirect(url_for("admin_gallery"))
 
 
 # ================= INIT =================
