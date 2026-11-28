@@ -218,16 +218,42 @@ def free_rooms(s, e, exclude_id=None):
     return max(active_rooms() - peak_used(s, e, exclude_id), 0)
 
 
-def calendar(days):
-    total, out, today = active_rooms(), [], now_ist().date()
-    for i in range(days):
-        d = today + timedelta(days=i)
-        s = datetime.combine(d, dtime.min)
-        free = free_rooms(s, s + timedelta(days=1))
-        out.append({"date": d.isoformat(), "label": d.strftime("%d %b"), "available": free,
-                    "status": "free" if free == total else ("tight" if free > 0 else "full")})
-    return out
+def monthly_calendar(year, month):
+    total = active_rooms()
+    out = []
 
+    first_day = date(year, month, 1)
+
+    if month == 12:
+        next_month = date(year + 1, 1, 1)
+    else:
+        next_month = date(year, month + 1, 1)
+
+    days_in_month = (next_month - first_day).days
+    today = now_ist().date()
+
+    for day_num in range(1, days_in_month + 1):
+        d = date(year, month, day_num)
+
+        s = datetime.combine(d, dtime.min)
+        e = s + timedelta(days=1)
+
+        free = free_rooms(s, e)
+
+        out.append({
+            "date": d.isoformat(),
+            "label": d.strftime("%d"),
+            "day": d.strftime("%a"),
+            "available": free,
+            "status": (
+                "free" if free == total
+                else "tight" if free > 0
+                else "full"
+            ),
+            "past": d < today
+        })
+
+    return out, first_day.strftime("%B %Y")
 
 def parse_date(s):
     try:
