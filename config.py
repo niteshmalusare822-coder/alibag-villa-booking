@@ -30,9 +30,21 @@ class Config:
     WHATSAPP_PHONE_NUMBER_ID = os.getenv("WHATSAPP_PHONE_NUMBER_ID", "")
     WHATSAPP_TEMPLATE_NAME = os.getenv("WHATSAPP_TEMPLATE_NAME", "new_booking_alert")
     WHATSAPP_TEMPLATE_LANGUAGE = os.getenv("WHATSAPP_TEMPLATE_LANGUAGE", "en")
-    WHATSAPP_ADMIN_RECIPIENTS = [
-        n.strip() for n in os.getenv("WHATSAPP_ADMIN_RECIPIENTS", "").split(",") if n.strip()
-    ]
+       # WhatsApp notifications to all three admin contacts by default.
+    _wa_recipients = os.getenv("WHATSAPP_ADMIN_RECIPIENTS", "").strip()
+
+    WHATSAPP_ADMIN_RECIPIENTS = (
+        [
+            "".join(ch for ch in number if ch.isdigit())
+            for number in _wa_recipients.split(",")
+            if number.strip()
+        ]
+        if _wa_recipients
+        else [
+            "".join(ch for ch in contact["phone"] if ch.isdigit())
+            for contact in CONTACTS
+        ]
+    )
 
     # Cloudinary - persistent image storage; configure CLOUDINARY_URL in Render.
     CLOUDINARY_URL = os.getenv("CLOUDINARY_URL", "")
