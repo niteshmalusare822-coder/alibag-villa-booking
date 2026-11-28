@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Packages and Timings</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:'Segoe UI',sans-serif;background:#f4f7f6;padding:20px}
+.header{display:flex;justify-content:space-between;align-items:center;background:#006400;color:white;padding:15px 25px;border-radius:8px;margin-bottom:20px}
+.header a{color:white;text-decoration:none;padding:8px 15px;border-radius:5px;background:#ff9800;margin-left:8px}
+.header a.out{background:#cc0000}
+.card{background:white;padding:20px;border-radius:8px;box-shadow:0 2px 5px rgba(0,0,0,.08);margin-bottom:16px}
+.card h3{color:#006400;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;align-items:end}
+label{display:block;font-size:.85rem;font-weight:bold;color:#333;margin-bottom:4px}
+input,select{width:100%;padding:9px;border:1px solid #ccc;border-radius:6px;font-size:.95rem}
+.chk{display:flex;align-items:center;gap:6px}.chk input{width:auto}
+button{padding:10px 18px;background:#006400;color:white;border:none;border-radius:6px;cursor:pointer;font-weight:bold}
+.flash{background:#d4edda;color:#155724;padding:12px;text-align:center;border-radius:5px;margin-bottom:15px}
+.tag{font-size:.8rem;background:#e8f5e9;color:#006400;padding:2px 8px;border-radius:10px;margin-left:6px}
+.help{color:#555;font-size:.9rem;margin-bottom:16px}
+</style>
+</head>
+<body>
+<div class="header"><h2>⏰ Packages and Timings</h2><div><a href="/admin/dashboard">← Dashboard</a><a class="out" href="/admin/logout">Logout</a></div></div>
+{% with messages = get_flashed_messages() %}{% for m in messages %}<div class="flash">{{ m }}</div>{% endfor %}{% endwith %}
+<p class="help">Change a timing or price here and it applies to new bookings at once. Old bookings keep the timing and price they were made with. Untick "Open for booking" to hide a package from guests.</p>
+
+{% for p in packages %}
+<form class="card" method="POST" action="/admin/package/{{ p.id }}">
+  <h3>{{ p.name }} <span class="tag">{{ 'Stay: check-in date to check-out date' if p.overnight else 'Same day' }}</span></h3>
+  <div class="grid">
+    <div><label>Name</label><input name="name" value="{{ p.name }}" maxlength="60" required></div>
+    <div><label>{{ 'Check-in time' if p.overnight else 'Start time' }}</label><input type="time" name="start_time" value="{{ p.start_time }}" required></div>
+    <div><label>{{ 'Check-out time' if p.overnight else 'End time' }}</label><input type="time" name="end_time" value="{{ p.end_time }}" required></div>
+    <div><label>Price per person (₹)</label><input type="number" name="price" min="1" value="{{ p.price }}" required></div>
+    <div style="grid-column:span 2"><label>Description shown to guests</label><input name="description" value="{{ p.description or '' }}" maxlength="200"></div>
+    <label class="chk"><input type="checkbox" name="is_active" {{ 'checked' if p.is_active }}> Open for booking</label>
+    <button>Save</button>
+  </div>
+</form>
+{% endfor %}
+
+<form class="card" method="POST" action="/admin/package/new">
+  <h3>➕ Add a new package</h3>
+  <div class="grid">
+    <div><label>Name</label><input name="name" maxlength="60" required></div>
+    <div><label>Type</label><select name="kind"><option value="day">Same day (few hours)</option><option value="stay">Stay (check-in to check-out)</option></select></div>
+    <div><label>Start / check-in time</label><input type="time" name="start_time" required></div>
+    <div><label>End / check-out time</label><input type="time" name="end_time" required></div>
+    <div><label>Price per person (₹)</label><input type="number" name="price" min="1" required></div>
+    <div style="grid-column:span 2"><label>Description</label><input name="description" maxlength="200"></div>
+    <button>Add package</button>
+  </div>
+</form>
+</body>
+</html>
