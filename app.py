@@ -69,17 +69,20 @@ VILLA_INFO = {
     "name": "Spring Field Villa",
     "tagline": "Escape the City... Feel the Vacation Vibes!",
     "address": "Gut No. 214, Plot No. 854, Chondhi, Alibaug, Maharashtra 402208",
-    "hero_image": "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=1200&q=80",
+    "hero_image": "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=1600&q=85",
+    "banner_image": "",
+    "highlights_heading": "Villa Highlights",
     "room_capacity": ROOM_CAPACITY,
     "meal_plan": MEAL_PLAN,
     "highlights": ["Spacious & Beautiful Villa", "Private Swimming Pool", "Lush Green Lawn",
                    "Relaxing Sit-out Area", "Perfect for Family & Friends", "Peaceful & Serene Location"],
     "nearby": [
         {"place": "Mandwa Jetty", "dist": "12 km", "time": "25-30 Min"},
-        {"place": "Fish Market (Chondhi)", "dist": "0.5 km", "time": "2 Min"},
-        {"place": "Alibaug City", "dist": "9 km", "time": "20 Min"},
+        {"place": "Vegetable & Fish Market (Chondhi)", "dist": "0.5 km", "time": "2 Min"},
+        {"place": "Alibaug City / Local Market", "dist": "9 km", "time": "20 Min"},
+        {"place": "Alibaug Bus Stand", "dist": "9 km", "time": "20 Min"},
         {"place": "Kihim Beach", "dist": "2.2 km", "time": "5-7 Min"},
-        {"place": "Baigarh Beach", "dist": "5.5 km", "time": "12-15 Min"},
+        {"place": "Baigarch Beach", "dist": "5.5 km", "time": "12-15 Min"},
     ],
     "route": {"distance": "100 - 115 km", "time": "2.5 - 3.5 Hours",
               "path": "Mumbai -> Atal Setu -> Chirle -> Pen -> Chondhi -> Villa"},
@@ -132,6 +135,13 @@ class Booking(db.Model):
     end_at = db.Column(db.DateTime)
     rooms_needed = db.Column(db.Integer, default=1)
     token = db.Column(db.String(24))
+    custom_price_per_person = db.Column(db.Integer, default=0)
+
+    @property
+    def duration_hours(self):
+        if self.start_at and self.end_at:
+            return round((self.end_at - self.start_at).total_seconds() / 3600, 2)
+        return 0
 
     @property
     def expired(self):
@@ -162,22 +172,26 @@ def migrate_and_seed():
     db.create_all()
     cols = {c["name"] for c in inspect(db.engine).get_columns("booking")}
     for col, typ in {"package_id": "INTEGER", "start_at": "TIMESTAMP", "end_at": "TIMESTAMP",
-                     "rooms_needed": "INTEGER DEFAULT 1", "token": "VARCHAR(24)"}.items():
+                     "rooms_needed": "INTEGER DEFAULT 1", "token": "VARCHAR(24)",
+                     "custom_price_per_person": "INTEGER DEFAULT 0"}.items():
         if col not in cols:
             db.session.execute(text(f"ALTER TABLE booking ADD COLUMN {col} {typ}"))
     db.session.commit()
     if Room.query.count() == 0:
         for i in range(1, 7):
             db.session.add(Room(name=f"Room {i}", capacity=ROOM_CAPACITY, is_active=True))
-    if Package.query.count() == 0:
-        db.session.add_all([
-            Package(name="Day Visit", overnight=False, start_time="09:00", end_time="18:00", price=1500,
-                    description="A few hours at the villa, same day. No overnight stay."),
-            Package(name="Full Day Stay", overnight=True, start_time="08:00", end_time="08:00", price=3000,
-                    description="Arrive in the morning and stay 24 hours. All meals included."),
-            Package(name="Overnight Stay", overnight=True, start_time="12:00", end_time="11:00", price=3000,
-                    description="Arrive after 12 noon, check-out 11 AM next day. All meals included."),
-        ])
+    # One fixed public tariff only. All other durations are custom owner-priced requests.
+    fixed = Package.query.filter_by(name="24 Hours Stay").first()
+    if fixed is None:
+        fixed = Package(name="24 Hours Stay", overnight=True, start_time="00:00", end_time="00:00",
+                        price=3000, description="24 hours from selected check-in time. Breakfast and meals included.",
+                        is_active=True)
+        db.session.add(fixed)
+    for old_package in Package.query.filter(Package.name.in_(["Day Visit", "Full Day Stay", "Overnight Stay"])).all():
+        old_package.is_active = False
+    fixed.price = 3000
+    fixed.description = "24 hours from selected check-in time. Breakfast and meals included."
+    fixed.is_active = True
     db.session.commit()
     # Old bookings (made before packages existed) become Overnight Stay 12:00 -> 11:00
     default_pkg = Package.query.filter_by(name="Overnight Stay").first()
@@ -353,7 +367,11 @@ def upload_image_to_cloudinary(file_storage):
 # ================= PUBLIC ROUTES =================
 @app.route('/')
 def index():
-    return render_template('index.html', villa=villa(), preview=calendar(14), packages=active_packages(),
+    v = villa()
+    banner = GalleryImage.query.filter_by(category="Banner").order_by(GalleryImage.created_at.desc()).first()
+    if banner:
+        v["hero_image"] = banner.image_url
+    return render_template('index.html', villa=v, preview=calendar(14), packages=active_packages(),
                            today=now_ist().date().isoformat())
 
 
@@ -372,35 +390,48 @@ def booking():
         flash(msg, "error")
         return render_booking(f)
 
-    pkg = db.session.get(Package, f.get("package_id", type=int) or 0)
     name = f.get("name", "").strip()[:100]
     phone = re.sub(r"[ -]", "", f.get("phone", ""))
     guests = f.get("guests", type=int)
-    ci, co = parse_date(f.get("check_in")), parse_date(f.get("check_out"))
+    email = f.get("email", "").strip()[:100]
+    try:
+        start_at = datetime.fromisoformat(f.get("check_in_datetime", "").strip())
+        end_at = datetime.fromisoformat(f.get("check_out_datetime", "").strip())
+    except (TypeError, ValueError):
+        return fail("Select valid check-in and check-out date and time.")
+
     cap = active_rooms() * ROOM_CAPACITY
-    if not pkg or not pkg.is_active:
-        return fail("Please choose a package.")
     if not name or not PHONE_RE.match(phone):
         return fail("Enter your name and a valid mobile number (10 digits).")
     if not guests or guests < 1 or guests > cap:
         return fail(f"Guests must be between 1 and {cap}.")
-    if not pkg.overnight:
-        co = ci
-    if not ci or not co or ci < now_ist().date():
-        return fail("Choose valid dates. Past dates are not allowed.")
-    nights = (co - ci).days if pkg.overnight else 1
-    if nights < 1 or nights > MAX_NIGHTS:
-        return fail(f"Check-out must be after check-in, and the stay at most {MAX_NIGHTS} nights.")
-    s, e = window(pkg, ci, co)
+    if start_at <= now_ist() or end_at <= start_at:
+        return fail("Choose a future check-in time and a check-out time after check-in.")
+    duration_hours = (end_at - start_at).total_seconds() / 3600
+    if duration_hours > MAX_NIGHTS * 24:
+        return fail(f"Maximum booking duration is {MAX_NIGHTS * 24} hours.")
+
+    is_24h = abs(duration_hours - 24.0) < 0.001
+    fixed_pkg = Package.query.filter_by(name="24 Hours Stay", is_active=True).first()
+    if not fixed_pkg:
+        return fail("24-hour tariff is not configured. Please contact the owner.")
+
     need = math.ceil(guests / ROOM_CAPACITY)
     with BOOK_LOCK:
-        free = free_rooms(s, e)
+        free = free_rooms(start_at, end_at)
         if free < need:
-            return fail(f"Sorry, only {free} room(s) are free for these dates and timing, and {guests} guests need {need}. "
-                        "Please try other dates or another package.")
-        b = Booking(name=name, phone=phone, email=f.get("email", "").strip()[:100], check_in=ci.isoformat(),
-                    check_out=co.isoformat(), guests=guests, nights=nights, total_price=guests * pkg.price * nights,
-                    package_id=pkg.id, start_at=s, end_at=e, rooms_needed=need, token=secrets.token_urlsafe(9))
+            return fail(f"Sorry, only {free} room(s) are available for these exact timings. You need {need}.")
+        nights = max(1, math.ceil(duration_hours / 24))
+        total = guests * 3000 if is_24h else 0
+        b = Booking(
+            name=name, phone=phone, email=email,
+            check_in=start_at.date().isoformat(), check_out=end_at.date().isoformat(),
+            guests=guests, nights=nights, total_price=total,
+            package_id=fixed_pkg.id if is_24h else None,
+            start_at=start_at, end_at=end_at, rooms_needed=need,
+            token=secrets.token_urlsafe(9),
+            custom_price_per_person=3000 if is_24h else 0,
+        )
         db.session.add(b)
         db.session.commit()
     send_booking_whatsapp_notification(b)
@@ -410,22 +441,30 @@ def booking():
 @app.route('/booking/done/<token>')
 def booking_done(token):
     b = Booking.query.filter_by(token=token).first_or_404()
-    text_msg = (f"Hello, booking request #{b.id} for {b.package.name if b.package else 'stay'}: {b.when}, "
-                f"{b.guests} guests, Rs {b.total_price}. Name: {b.name}. Please confirm.")
+    amount_text = f"Rs {b.total_price}" if b.total_price > 0 else "price to be quoted by owner"
+    text_msg = (f"Hello, booking request #{b.id}: {b.when}, {b.duration_hours:g} hours, "
+                f"{b.guests} guests, {amount_text}. Name: {b.name}. Please confirm.")
     return render_template('booking_done.html', b=b, villa=villa(), wa_text=quote(text_msg), hold=HOLD_HOURS)
 
 
 @app.route('/api/availability')
 def api_availability():
-    pkg = db.session.get(Package, request.args.get("package_id", type=int) or 0)
-    guests = request.args.get("guests", type=int) or 0
-    ci, co = parse_date(request.args.get("check_in")), parse_date(request.args.get("check_out"))
-    if not pkg or guests < 1 or not ci or (pkg.overnight and (not co or co <= ci)):
+    try:
+        start_at = datetime.fromisoformat(request.args.get("check_in_datetime", ""))
+        end_at = datetime.fromisoformat(request.args.get("check_out_datetime", ""))
+        guests = int(request.args.get("guests", "0"))
+    except (TypeError, ValueError):
         return jsonify(ok=False, error="incomplete")
-    nights = (co - ci).days if pkg.overnight else 1
-    s, e = window(pkg, ci, co if pkg.overnight else ci)
-    need, free = math.ceil(guests / ROOM_CAPACITY), free_rooms(s, e)
-    return jsonify(ok=free >= need, free=free, need=need, nights=nights, total=guests * pkg.price * nights)
+    if guests < 1 or start_at <= now_ist() or end_at <= start_at:
+        return jsonify(ok=False, error="incomplete")
+    duration = (end_at - start_at).total_seconds() / 3600
+    if duration > MAX_NIGHTS * 24:
+        return jsonify(ok=False, error="duration")
+    need = math.ceil(guests / ROOM_CAPACITY)
+    free = free_rooms(start_at, end_at)
+    fixed_total = guests * 3000 if abs(duration - 24.0) < 0.001 else None
+    return jsonify(ok=free >= need, free=free, need=need, duration_hours=round(duration, 2),
+                   total=fixed_total, custom_price=fixed_total is None)
 
 
 # ================= ADMIN =================
@@ -491,7 +530,26 @@ def admin_dashboard():
         pending=sum(1 for b in bookings if b.status == 'Pending' and not b.expired),
         total_bookings=len(bookings),
         hold=HOLD_HOURS,
+        villa_info=VILLA_INFO,
     )
+
+
+@app.route('/admin/booking/<int:bid>/price', methods=['POST'])
+@admin_required
+def set_booking_price(bid):
+    b = Booking.query.get_or_404(bid)
+    amount = request.form.get("price_per_person", type=int)
+    if not amount or amount < 1:
+        flash("Enter a valid per-person price before confirming this custom booking.")
+        return redirect(url_for('admin_dashboard'))
+    if b.package_id:
+        flash("The 24-hour tariff is fixed at ₹3,000 per person.")
+        return redirect(url_for('admin_dashboard'))
+    b.custom_price_per_person = amount
+    b.total_price = amount * b.guests
+    db.session.commit()
+    flash(f"Custom price saved for booking #{bid}: ₹{amount} per person (total ₹{b.total_price}).")
+    return redirect(url_for('admin_dashboard'))
 
 
 @app.route('/admin/booking/<int:bid>/status', methods=['POST'])
@@ -500,6 +558,9 @@ def update_status(bid):
     b = Booking.query.get_or_404(bid)
     s = request.form.get('status', 'Pending')
     if s not in ('Pending', 'Confirmed', 'Cancelled'):
+        return redirect(url_for('admin_dashboard'))
+    if s == 'Confirmed' and b.total_price <= 0:
+        flash(f'Booking #{bid} needs an owner-approved price before confirmation.')
         return redirect(url_for('admin_dashboard'))
     if s == 'Confirmed' and b.start_at and free_rooms(b.start_at, b.end_at, exclude_id=b.id) < (b.rooms_needed or 1):
         flash(f'Booking #{bid} clashes with other bookings for the same time. Not confirmed.')
