@@ -4,3 +4,5 @@ python-dotenv>=1.0,<2
 gunicorn>=22,<27
 psycopg2-binary>=2.9,<3.0
 Werkzeug>=3.0,<4
+requests>=2.32,<3
+cloudinary>=1.41,<2
