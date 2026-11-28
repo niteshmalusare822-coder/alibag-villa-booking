@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Manage Villa Photos</title>
+<style>
+*{box-sizing:border-box;font-family:Segoe UI,sans-serif}body{margin:0;padding:20px;background:#f4f7f6;color:#222}
+.wrap{max-width:1100px;margin:auto}.top,.panel{background:white;padding:20px;border-radius:10px;margin-bottom:18px;box-shadow:0 2px 8px #0001}
+a{color:#006400}.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;align-items:end}
+label{display:block;font-weight:600;margin-bottom:6px}input,select{width:100%;padding:11px;border:1px solid #ccc;border-radius:6px}
+button{padding:11px 16px;background:#006400;color:white;border:0;border-radius:6px;cursor:pointer}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:15px}
+figure{margin:0;background:#fff;border:1px solid #ddd;border-radius:8px;overflow:hidden}
+figure img{width:100%;height:180px;object-fit:cover;display:block}figcaption{padding:10px}
+.delete{background:#b00020;margin:0 10px 10px}
+.flash{padding:10px;background:#dff0df;border-radius:6px;margin:10px 0}
+small{color:#666}
+</style></head>
+<body><main class="wrap">
+<div class="top"><h1>🖼️ Manage Villa Photos</h1><p><a href="/admin/dashboard">← Back to Dashboard</a> · <a href="/gallery" target="_blank">View Public Gallery</a></p></div>
+{% with messages = get_flashed_messages() %}{% if messages %}{% for m in messages %}<div class="flash">{{ m }}</div>{% endfor %}{% endif %}{% endwith %}
+<section class="panel"><h2>Upload new photo</h2>
+<form method="POST" enctype="multipart/form-data" class="form">
+<div><label>Photo (JPG, PNG, WEBP; max 8 MB)</label><input type="file" name="image" accept=".jpg,.jpeg,.png,.webp" required></div>
+<div><label>Caption</label><input type="text" name="caption" maxlength="120" placeholder="Swimming pool, lawn, bedroom..."></div>
+<div><label>Category</label><select name="category"><option>Villa</option><option>Swimming Pool</option><option>Lawn</option><option>Rooms</option><option>Food</option><option>Other</option></select></div>
+<div><button type="submit">Upload Photo</button></div>
+</form><p><small>Images are stored in Cloudinary, not Render's temporary disk.</small></p></section>
+<section class="panel"><h2>Uploaded photos ({{ images|length }})</h2>
+<div class="grid">{% for image in images %}<figure><img src="{{ image.image_url }}" alt="{{ image.caption or 'Villa photo' }}"><figcaption><strong>{{ image.category }}</strong><br>{{ image.caption }}</figcaption>
+<form method="POST" action="/admin/gallery/{{ image.id }}/delete" onsubmit="return confirm('Delete this photo?')"><button class="delete" type="submit">Delete</button></form></figure>{% else %}<p>No photos uploaded yet.</p>{% endfor %}</div>
+</section></main></body></html>
