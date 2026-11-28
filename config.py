@@ -10,11 +10,11 @@ class Config:
     SQLALCHEMY_DATABASE_URI = os.getenv("DATABASE_URL") or "sqlite:///villa.db"
     SQLALCHEMY_DATABASE_URI = SQLALCHEMY_DATABASE_URI.replace("postgres://", "postgresql://", 1)
     SQLALCHEMY_TRACK_MODIFICATIONS = False
+
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"
     SESSION_COOKIE_SECURE = PRODUCTION
 
-    # Set both in Render > Environment. No default password: login stays closed until ADMIN_PASSWORD is set.
     ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "admin")
     ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "")
 
@@ -24,3 +24,15 @@ class Config:
         {"name": os.getenv("CONTACT_2_NAME", "Shivali"), "phone": os.getenv("CONTACT_2_PHONE", "919082462036")},
         {"name": os.getenv("CONTACT_3_NAME", "Savli"), "phone": os.getenv("CONTACT_3_PHONE", "918454037731")},
     ]
+
+    # Meta WhatsApp Cloud API - configure only in Render Environment, never commit tokens.
+    WHATSAPP_ACCESS_TOKEN = os.getenv("WHATSAPP_ACCESS_TOKEN", "")
+    WHATSAPP_PHONE_NUMBER_ID = os.getenv("WHATSAPP_PHONE_NUMBER_ID", "")
+    WHATSAPP_TEMPLATE_NAME = os.getenv("WHATSAPP_TEMPLATE_NAME", "new_booking_alert")
+    WHATSAPP_TEMPLATE_LANGUAGE = os.getenv("WHATSAPP_TEMPLATE_LANGUAGE", "en")
+    WHATSAPP_ADMIN_RECIPIENTS = [
+        n.strip() for n in os.getenv("WHATSAPP_ADMIN_RECIPIENTS", "").split(",") if n.strip()
+    ]
+
+    # Cloudinary - persistent image storage; configure CLOUDINARY_URL in Render.
+    CLOUDINARY_URL = os.getenv("CLOUDINARY_URL", "")
