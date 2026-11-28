@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="mr">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -17,16 +17,21 @@ label{display:block;margin-bottom:6px;font-weight:bold;color:#333}
 input,select{width:100%;padding:12px;border:1px solid #ddd;border-radius:6px;font-size:1rem}
 .btn{width:100%;padding:15px;background:#006400;color:white;border:none;border-radius:6px;font-size:1.1rem;font-weight:bold;cursor:pointer;margin-top:15px}
 .btn:hover{background:#004d00}
+.pkgs{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin-bottom:18px}
+.pkg{display:block;border:2px solid #ccd;border-radius:10px;padding:14px;cursor:pointer;font-weight:normal}
+.pkg input{width:auto;margin-right:6px}
+.pkg:has(input:checked){border-color:#006400;background:#f0f8f0}
+.pkg b{color:#006400}.pkg small{display:block;color:#555;margin-top:4px}
 .cal-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(90px,1fr));gap:8px;margin-top:15px}
 .cal-day{padding:10px;text-align:center;border-radius:6px;font-size:.8rem;font-weight:bold}
 .cal-day.free{background:#d4edda;color:#155724}
 .cal-day.tight{background:#fff3cd;color:#856404}
 .cal-day.full{background:#f8d7da;color:#721c24}
-.price-preview{background:#e8f5e9;border-left:4px solid #006400;padding:15px;border-radius:6px;margin-top:15px;display:none}
-.price-preview.show{display:block}
-.price-preview .total{font-size:1.5rem;color:#006400;font-weight:bold}
-.meal-info{background:#fff8e1;border-left:4px solid #ff9800;padding:15px;border-radius:6px;margin-top:15px;font-size:.9rem}
+#msg{display:none;padding:14px;border-radius:6px;margin-top:6px;font-weight:600}
+#msg.ok{display:block;background:#e8f5e9;border-left:4px solid #006400}
+#msg.no{display:block;background:#f8d7da;border-left:4px solid #dc3545;color:#721c24}
 .flash{background:#d4edda;color:#155724;padding:15px;text-align:center;border-radius:6px;margin-bottom:15px}
+.flash.error{background:#f8d7da;color:#721c24}
 .back{display:block;text-align:center;margin-top:20px;color:#006400;text-decoration:none}
 @media(max-width:600px){.form-row{grid-template-columns:1fr}}
 </style>
@@ -34,67 +39,67 @@ input,select{width:100%;padding:12px;border:1px solid #ddd;border-radius:6px;fon
 <body>
 <div class="container">
 <h1>🗓️ Book {{ villa.name }}</h1>
-<p class="subtitle">₹{{ villa.price_per_person }}/person/day • {{ villa.total_rooms }} rooms • {{ villa.room_capacity }} persons/room • Meals included</p>
+<p class="subtitle">{{ villa.total_rooms }} rooms • {{ villa.room_capacity }} persons per room • Price is per person</p>
 
-{% with messages = get_flashed_messages() %}
-{% if messages %}{% for m in messages %}<div class="flash">{{ m }}</div>{% endfor %}{% endif %}
+{% with messages = get_flashed_messages(with_categories=true) %}
+{% for cat, m in messages %}<div class="flash {{ cat }}">{{ m }}</div>{% endfor %}
 {% endwith %}
 
 <div class="card">
 <h2>📅 30-Day Availability</h2>
 <div class="cal-grid">
-{% for c in calendar %}
-<div class="cal-day {{ c.status }}">
-  <div>{{ c.label }}</div>
-  <div style="font-size:.7rem;">{{ c.available }} free</div>
+{% for c in calendar %}<div class="cal-day {{ c.status }}"><div>{{ c.label }}</div><div style="font-size:.7rem;">{{ c.available }} free</div></div>{% endfor %}
 </div>
-{% endfor %}
-</div>
-<p style="margin-top:10px;color:#666;font-size:.85rem;">🟢 Fully free | 🟡 Partial | 🔴 All rooms booked</p>
+<p style="margin-top:10px;color:#666;font-size:.85rem;">🟢 All free | 🟡 Some rooms free | 🔴 Full. Final check is made for your exact timing.</p>
 </div>
 
 <div class="card">
 <h2>📝 Booking Form</h2>
 <form method="POST" action="/booking">
-  <div class="form-row">
-    <div><label>Full Name *</label><input type="text" name="name" required></div>
-    <div><label>Phone *</label><input type="tel" name="phone" required></div>
+  <label>Choose a package *</label>
+  <div class="pkgs">
+    {% for p in packages %}
+    <label class="pkg"><input type="radio" name="package_id" value="{{ p.id }}" data-overnight="{{ 1 if p.overnight else 0 }}" {{ 'checked' if (form.get('package_id', '')|string == p.id|string) or (not form.get('package_id') and loop.last) }}>
+      <b>{{ p.name }}</b> — ₹{{ p.price }}/person<small>{{ p.time_text }}</small><small>{{ p.description }}</small></label>
+    {% endfor %}
   </div>
   <div class="form-row">
-    <div><label>Email</label><input type="email" name="email"></div>
-    <div><label>Guests * (max {{ villa.total_rooms * villa.room_capacity }})</label><input type="number" name="guests" id="g" min="1" max="{{ villa.total_rooms * villa.room_capacity }}" value="2" required></div>
+    <div><label>Full Name *</label><input type="text" name="name" value="{{ form.get('name','') }}" required maxlength="100"></div>
+    <div><label>Phone *</label><input type="tel" name="phone" value="{{ form.get('phone','') }}" required maxlength="15"></div>
   </div>
   <div class="form-row">
-    <div><label>Check-in *</label><input type="date" name="check_in" id="ci" required></div>
-    <div><label>Check-out *</label><input type="date" name="check_out" id="co" required></div>
+    <div><label>Email</label><input type="email" name="email" value="{{ form.get('email','') }}"></div>
+    <div><label>Guests * (max {{ villa.total_rooms * villa.room_capacity }})</label><input type="number" name="guests" id="g" min="1" max="{{ villa.total_rooms * villa.room_capacity }}" value="{{ form.get('guests', 2) }}" required></div>
   </div>
-  <div class="price-preview" id="pp">
-    <strong>💰 Price Estimate:</strong>
-    <div>Nights: <span id="n">0</span> | Guests: <span id="gg">0</span></div>
-    <div class="total">Total: ₹<span id="tt">0</span></div>
-    <div style="font-size:.85rem;color:#666;">(₹{{ villa.price_per_person }} × guests × nights, meals included)</div>
+  <div class="form-row">
+    <div><label id="ciL">Check-in *</label><input type="date" name="check_in" id="ci" min="{{ today }}" value="{{ form.get('check_in','') }}" required></div>
+    <div id="coW"><label>Check-out *</label><input type="date" name="check_out" id="co" min="{{ today }}" value="{{ form.get('check_out','') }}"></div>
   </div>
-  <div class="meal-info">
-    🍽️ <strong>Meals Included:</strong> Morning Tea+Nashta → Lunch → Evening Tea → Dinner → Check-out Nashta
-  </div>
-  <button type="submit" class="btn">✅ Confirm Booking</button>
+  <div id="msg"></div>
+  <button type="submit" class="btn">Send Booking Request</button>
+  <p style="margin-top:10px;color:#666;font-size:.85rem;">Your request is held for 24 hours. It is confirmed only after the owner confirms it.</p>
 </form>
 <a href="/" class="back">← Back to Home</a>
 </div>
 </div>
 
 <script>
-const pp=document.getElementById('pp'),n=document.getElementById('n'),gg=document.getElementById('gg'),tt=document.getElementById('tt');
-const ci=document.getElementById('ci'),co=document.getElementById('co'),g=document.getElementById('g');
-function calc(){
-  if(!ci.value||!co.value||!g.value){pp.classList.remove('show');return;}
-  const nights=Math.floor((new Date(co.value)-new Date(ci.value))/(1000*60*60*24));
-  if(nights<=0){pp.classList.remove('show');return;}
-  const total=nights*parseInt(g.value)*{{ villa.price_per_person }};
-  n.textContent=nights;gg.textContent=g.value;tt.textContent=total.toLocaleString('en-IN');
-  pp.classList.add('show');
+const pk=[...document.querySelectorAll('input[name=package_id]')],ci=document.getElementById('ci'),co=document.getElementById('co'),
+g=document.getElementById('g'),coW=document.getElementById('coW'),ciL=document.getElementById('ciL'),msg=document.getElementById('msg');
+function refresh(){
+  const p=pk.find(r=>r.checked); if(!p)return;
+  const day=p.dataset.overnight==='0';
+  coW.style.display=day?'none':'block'; co.required=!day; ciL.textContent=day?'Visit date *':'Check-in *';
+  if(!ci.value||!g.value||(!day&&!co.value)){msg.className='';return;}
+  fetch(`/api/availability?package_id=${p.value}&guests=${g.value}&check_in=${ci.value}&check_out=${day?'':co.value}`)
+   .then(r=>r.json()).then(d=>{
+     if(d.error){msg.className='';return;}
+     msg.className=d.ok?'ok':'no';
+     msg.textContent=d.ok?`✅ Available: ${d.need} room(s), ${d.nights} ${day?'day':'night(s)'}. Total ₹${d.total.toLocaleString('en-IN')}`
+                         :`❌ Only ${d.free} room(s) free for this timing. You need ${d.need}. Try other dates or another package.`;
+   }).catch(()=>{});
 }
-[ci,co,g].forEach(e=>e.addEventListener('change',calc));
+[...pk,ci,co,g].forEach(e=>e.addEventListener('change',refresh));refresh();
 </script>
 </body>
 </html>
