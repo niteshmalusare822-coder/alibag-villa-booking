@@ -62,19 +62,21 @@ footer{background:#006400;color:white;text-align:center;padding:20px;margin-top:
   <div><h1>{{ villa.name }}</h1><p>{{ villa.tagline }}</p></div>
 </section>
 
-<div class="search-box">
-  <div><label>Check-in</label><input type="date" id="ci" min="{{ 'today' }}"></div>
-  <div><label>Check-out</label><input type="date" id="co"></div>
-  <div><label>Guests</label><input type="number" id="g" min="1" max="48" value="2"></div>
-  <a href="/booking" class="btn-search">🔍 Check Availability</a>
-</div>
+<form class="search-box" action="/booking" method="get">
+  <div><label>Check-in / visit date</label><input type="date" name="check_in" min="{{ today }}" required></div>
+  <div><label>Check-out (for stays)</label><input type="date" name="check_out" min="{{ today }}"></div>
+  <div><label>Guests</label><input type="number" name="guests" min="1" max="{{ villa.total_rooms * villa.room_capacity }}" value="2"></div>
+  <button class="btn-search">🔍 Check Availability</button>
+</form>
 
 <div class="container">
 
   <!-- 💰 Price -->
   <div class="price-box">
-    <div class="big">₹{{ villa.price_per_person }} / person / day</div>
-    <div class="note">✅ All meals included (24 hours) | Check-in: {{ villa.check_in_time }} | Check-out: {{ villa.check_out_time }}</div>
+    {% for p in packages %}
+    <div style="margin:12px 0"><span class="big" style="font-size:1.8rem">₹{{ p.price }}</span> / person &nbsp;•&nbsp; <strong>{{ p.name }}</strong>
+      <div class="note">{{ p.time_text }}. {{ p.description }}</div></div>
+    {% endfor %}
   </div>
 
   <!-- 🛏️ Rooms -->
@@ -144,8 +146,8 @@ footer{background:#006400;color:white;text-align:center;padding:20px;margin-top:
       {% for c in villa.contacts %}
       <div class="contact-card">
         <h3>{{ c.name }}</h3>
-        <p>{{ c.phone }}</p>
-        <a href="https://wa.me/{{ c.phone.replace('+','') }}" class="btn-wa" target="_blank">💬 WhatsApp</a>
+        <p><a href="tel:{{ c.tel }}" style="color:inherit">{{ c.phone }}</a></p>
+        <a href="https://wa.me/{{ c.wa }}" class="btn-wa" target="_blank">💬 WhatsApp</a>
       </div>
       {% endfor %}
     </div>
