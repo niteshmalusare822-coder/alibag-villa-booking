@@ -24,13 +24,14 @@ a.back{display:block;text-align:center;margin-top:20px;color:#006400;text-decora
   <h1>Booking request #{{ b.id }} received</h1>
   <span class="status {{ b.status }}">{{ 'Hold expired' if b.expired else b.status }}</span>
   <dl>
-    <dt>Package</dt><dd>{{ b.package.name if b.package else 'Stay' }}</dd>
-    <dt>When</dt><dd>{{ b.when }}</dd>
+    <dt>Booking type</dt><dd>{{ '24 Hours Stay' if b.package_id else 'Custom duration – owner pricing' }}</dd>
+    <dt>Check-in / Check-out</dt><dd>{{ b.when }}</dd>
+    <dt>Duration</dt><dd>{{ b.duration_hours }} hours</dd>
     <dt>Guests</dt><dd>{{ b.guests }} ({{ b.rooms_needed }} room{{ 's' if b.rooms_needed != 1 }})</dd>
-    <dt>Total</dt><dd>₹{{ b.total_price }}</dd>
+    <dt>Price</dt><dd>{% if b.total_price > 0 %}₹{{ b.total_price }}{% else %}To be shared by owner{% endif %}</dd>
     <dt>Name</dt><dd>{{ b.name }}</dd>
   </dl>
-  <div class="note">Your rooms are held for {{ hold }} hours. The booking is final only after the owner confirms it. Send this request on WhatsApp so it is confirmed faster. Save this page's link to check the status later.</div>
+  <div class="note">Your request is held for {{ hold }} hours. The booking is final only after the owner confirms it. {% if b.package_id %}The 24-hour tariff is ₹3,000 per person, including breakfast and meals.{% else %}This is a custom-duration request; the owner will decide and share the price.{% endif %} Send this request on WhatsApp so it can be reviewed faster.</div>
   <strong>Message us</strong>
   <div class="row">
     {% for c in villa.contacts %}<a class="btn-wa" target="_blank" href="https://wa.me/{{ c.wa }}?text={{ wa_text }}">💬 {{ c.name }}</a>{% endfor %}
