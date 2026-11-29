@@ -63,20 +63,32 @@ footer{background:#006400;color:white;text-align:center;padding:20px;margin-top:
 </section>
 
 <form class="search-box" action="/booking" method="get">
-  <div><label>Check-in / visit date</label><input type="date" name="check_in" min="{{ today }}" required></div>
-  <div><label>Check-out (for stays)</label><input type="date" name="check_out" min="{{ today }}"></div>
+  <div><label>Check-in date & time</label><input type="datetime-local" name="check_in_datetime" required></div>
+  <div><label>Check-out date & time</label><input type="datetime-local" name="check_out_datetime" required></div>
   <div><label>Guests</label><input type="number" name="guests" min="1" max="{{ villa.total_rooms * villa.room_capacity }}" value="2"></div>
   <button class="btn-search">🔍 Check Availability</button>
 </form>
 
 <div class="container">
 
-  <!-- 💰 Price -->
+  <!-- 💰 One fixed tariff; custom duration is owner-priced -->
   <div class="price-box">
-    {% for p in packages %}
-    <div style="margin:12px 0"><span class="big" style="font-size:1.8rem">₹{{ p.price }}</span> / person &nbsp;•&nbsp; <strong>{{ p.name }}</strong>
-      <div class="note">{{ p.time_text }}. {{ p.description }}</div></div>
-    {% endfor %}
+    <div class="big">₹3,000 <span style="font-size:1.1rem">/ person</span></div>
+    <h3>24 Hours Stay</h3>
+    <p class="note">Your 24-hour stay starts from your selected check-in time. Breakfast and meals included.</p>
+    <p class="note">Example: Check-in 2:00 PM → Check-out 2:00 PM next day.</p>
+    <p style="margin-top:14px"><strong>Need 1, 8, 12 hours or another duration?</strong></p>
+    <p class="note">Send a custom booking request. The owner will share the price after reviewing your timing.</p>
+  </div>
+
+  <!-- 🏡 Villa Highlights from the supplied villa information poster -->
+  <div class="section">
+    <h2>✨ {{ villa.highlights_heading }}</h2>
+    <div class="nearby-grid">
+      {% for item in villa.highlights %}
+      <div class="nearby-card"><h4>✓ {{ item }}</h4></div>
+      {% endfor %}
+    </div>
   </div>
 
   <!-- 🛏️ Rooms -->
