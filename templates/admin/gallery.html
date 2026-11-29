@@ -21,7 +21,7 @@ small{color:#666}
 <form method="POST" enctype="multipart/form-data" class="form">
 <div><label>Photo (JPG, PNG, WEBP; max 8 MB)</label><input type="file" name="image" accept=".jpg,.jpeg,.png,.webp" required></div>
 <div><label>Caption</label><input type="text" name="caption" maxlength="120" placeholder="Swimming pool, lawn, bedroom..."></div>
-<div><label>Category</label><select name="category"><option>Villa</option><option>Swimming Pool</option><option>Lawn</option><option>Rooms</option><option>Food</option><option>Other</option></select></div>
+<div><label>Category</label><select name="category"><option>Banner</option><option>Villa</option><option>Swimming Pool</option><option>Lawn</option><option>Rooms</option><option>Food</option><option>Other</option></select></div>
 <div><button type="submit">Upload Photo</button></div>
 </form><p><small>Images are stored in Cloudinary, not Render's temporary disk.</small></p></section>
 <section class="panel"><h2>Uploaded photos ({{ images|length }})</h2>
